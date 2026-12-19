@@ -46,7 +46,22 @@ jobs:
       - name: Clone source
         run: |
           git clone --filter=blob:none --single-branch --depth=1 "$REPO_URL" -b "$REPO_BRANCH" openwrt
+          mkdir -p openwrt/dl openwrt/.ccache
           df -hT
+
+      - name: Restore dl cache
+        uses: actions/cache@v4
+        with:
+          path: openwrt/dl
+          key: ${{ runner.os }}-be12pro-dl-v1
+          restore-keys: ${{ runner.os }}-be12pro-dl-
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: openwrt/.ccache
+          key: ${{ runner.os }}-be12pro-ccache-v1-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-be12pro-ccache-v1-
 
       - name: Update feeds (upstream only)
         run: |
@@ -68,6 +83,7 @@ jobs:
         run: |
           cd openwrt
           make download -j8 || make download -j1 V=s
+          find dl -size -1024c -exec rm -f {} \;
 
       - name: Compile
         id: compile
@@ -85,6 +101,7 @@ jobs:
             echo "Multi-thread compile failed, retrying single thread..."
             make -j1 || make -j1 V=s
           fi
+          ccache -s || true
           echo "status=success" >> $GITHUB_OUTPUT
 
       - name: Organize firmware
@@ -93,15 +110,28 @@ jobs:
         run: |
           cd openwrt/bin/targets/mediatek/filogic
           ls -lh
-          test -f "$(ls *tenda_be12-pro*sysupgrade*.bin 2>/dev/null | head -1)" || {
-            echo "::error::No BE12 Pro sysupgrade image produced"; exit 1; }
+          FW="$(ls *tenda_be12-pro*sysupgrade*.bin 2>/dev/null | head -1)"
+          [ -n "$FW" ] || { echo "::error::No BE12 Pro sysupgrade image produced"; exit 1; }
           echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+          echo "release_tag=stock-be12pro-$(date +'%Y%m%d-%H%M%S')-${{ github.run_number }}" >> $GITHUB_OUTPUT
+          echo "status=success" >> $GITHUB_OUTPUT
+
+      - name: Upload firmware artifact
+        if: steps.organize.outputs.status == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: be12pro-stock-firmware
+          path: |
+            ${{ env.FIRMWARE }}/*tenda_be12-pro*sysupgrade*.bin
+            ${{ env.FIRMWARE }}/*tenda_be12-pro*initramfs*.bin
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Publish release
         if: steps.organize.outputs.status == 'success'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: stock-be12pro-${{ github.run_number }}-$(date +'%Y%m%d-%H%M%S')
+          tag_name: ${{ steps.organize.outputs.release_tag }}
           name: Stock BE12 Pro Firmware
           body: |
             Stock firmware compiled from source. No Nikki / Argon / MaoFan or any added plugins.
