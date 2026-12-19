@@ -1,0 +1,112 @@
+name: Build Stock BE12 Pro Firmware
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: be12pro-stock-build
+  cancel-in-progress: false
+
+env:
+  REPO_URL: https://github.com/chasey-dev/immortalwrt-mt798x-rebase
+  REPO_BRANCH: 25.12-dev-wifi7
+  DEFCONFIG: defconfig/low-mem-512m/mt7987-mt7992-be7200.config
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force || true
+          df -hT
+
+      - name: Install dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache cmake cpio curl device-tree-compiler fastjar file flex gawk gettext \
+            gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 \
+            libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool \
+            lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python3 \
+            python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools \
+            subversion swig texinfo uglifyjs unzip vim wget xmlto xxd zlib1g-dev
+          sudo -E apt-get -qq clean
+          sudo timedatectl set-timezone "$TZ"
+
+      - name: Clone source
+        run: |
+          git clone --filter=blob:none --single-branch --depth=1 "$REPO_URL" -b "$REPO_BRANCH" openwrt
+          df -hT
+
+      - name: Update feeds (upstream only)
+        run: |
+          cd openwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Load upstream defconfig
+        run: |
+          cd openwrt
+          cp "$DEFCONFIG" .config
+          make defconfig
+          echo "=== resolved target devices ==="
+          grep '^CONFIG_TARGET_DEVICE_.*=y$' .config
+          echo "=== stock check: no nikki/mihomo/argon-config ==="
+          grep -E 'nikki|mihomo' .config || echo "clean: no nikki/mihomo symbols"
+
+      - name: Download sources
+        run: |
+          cd openwrt
+          make download -j8 || make download -j1 V=s
+
+      - name: Compile
+        id: compile
+        run: |
+          cd openwrt
+          echo "$(nproc) threads"
+          ccache -M 8G || true
+          ( while true; do sleep 300; echo "[keepalive] $(date '+%F %T') compiling..."; done ) & KP=$!
+          set +e
+          make -j"$(nproc)"
+          RET=$?
+          kill "$KP" 2>/dev/null || true
+          set -e
+          if [ "$RET" -ne 0 ]; then
+            echo "Multi-thread compile failed, retrying single thread..."
+            make -j1 || make -j1 V=s
+          fi
+          echo "status=success" >> $GITHUB_OUTPUT
+
+      - name: Organize firmware
+        id: organize
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          cd openwrt/bin/targets/mediatek/filogic
+          ls -lh
+          test -f "$(ls *tenda_be12-pro*sysupgrade*.bin 2>/dev/null | head -1)" || {
+            echo "::error::No BE12 Pro sysupgrade image produced"; exit 1; }
+          echo "FIRMWARE=$PWD" >> $GITHUB_ENV
+
+      - name: Publish release
+        if: steps.organize.outputs.status == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: stock-be12pro-${{ github.run_number }}-$(date +'%Y%m%d-%H%M%S')
+          name: Stock BE12 Pro Firmware
+          body: |
+            Stock firmware compiled from source. No Nikki / Argon / MaoFan or any added plugins.
+            Source: ${{ env.REPO_URL }} @ ${{ env.REPO_BRANCH }}
+            Defconfig: ${{ env.DEFCONFIG }}
+          files: |
+            ${{ env.FIRMWARE }}/*tenda_be12-pro*sysupgrade*.bin
+            ${{ env.FIRMWARE }}/*tenda_be12-pro*initramfs*.bin
