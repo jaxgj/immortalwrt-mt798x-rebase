@@ -84,62 +84,62 @@ jobs:
           done
           ls -la files/etc/maofan-pkgs/
           cat > files/etc/uci-defaults/05_firstboot_maofan <<'EOS'
-#!/bin/sh
-# Offline install MaoFan theme suite (ipk pre-staged to /etc/maofan-pkgs by build)
-PKGDIR="/etc/maofan-pkgs"
-[ -d "$PKGDIR" ] || exit 0
-TMP="$(mktemp -d /tmp/maofan-fb.XXXXXX)"
-[ -n "$TMP" ] || exit 0
-
-for pkgfile in \
-    "$PKGDIR/maofan-data_1.3.1-r1_all.ipk" \
-    "$PKGDIR/luci-app-maofan_1.3.1-r1_all.ipk" \
-    "$PKGDIR/luci-theme-maofan_1.3.1-r1_all.ipk"; do
-    [ -s "$pkgfile" ] || continue
-    name="$(basename "$pkgfile" .ipk)"
-    d="$TMP/$name"
-    mkdir -p "$d"
-    if tar -xzf "$pkgfile" -C "$d" 2>/dev/null && [ -f "$d/data.tar.gz" ]; then
-        tar -xzf "$d/data.tar.gz" -C / 2>/dev/null || true
-    fi
-done
-
-# built-in STUN tool (arm64)
-[ -s "$PKGDIR/maofan-stun-linux-arm64" ] && {
-    mkdir -p /usr/libexec
-    cp -f "$PKGDIR/maofan-stun-linux-arm64" /usr/libexec/maofan-stun
-    chmod 0755 /usr/libexec/maofan-stun 2>/dev/null || true
-}
-
-# run theme's own uci-default if shipped
-[ -x /etc/uci-defaults/30-luci-theme-maofan ] && /etc/uci-defaults/30-luci-theme-maofan 2>/dev/null || true
-
-# deps self-check (informational)
-for mod in fs ubus uci; do
-    ucode -e "require('$mod')" >/dev/null 2>&1 || \
-        echo "MaoFan: WARN missing ucode-mod-$mod" >&2
-done
-[ -x /etc/init.d/rpcd ] || echo "MaoFan: WARN rpcd not found" >&2
-
-# traffic accounting: nlbwmon preferred (compiled into firmware)
-if [ -x /etc/init.d/nlbwmon ]; then
-    /etc/init.d/nlbwmon enable >/dev/null 2>&1 || true
-    /etc/init.d/nlbwmon restart >/dev/null 2>&1 || true
-fi
-if [ -r /proc/sys/net/netfilter/nf_conntrack_acct ]; then
-    echo 1 > /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null || true
-fi
-
-# default theme -> MaoFan, zh-cn
-uci -q set luci.themes.Maofan='/luci-static/maofan'
-uci -q set luci.main.mediaurlbase='/luci-static/maofan'
-uci -q set luci.main.lang='zh_cn'
-uci -q commit luci
-
-rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null || true
-rm -rf "$TMP"
-exit 0
-EOS
+          #!/bin/sh
+          # Offline install MaoFan theme suite (ipk pre-staged to /etc/maofan-pkgs by build)
+          PKGDIR="/etc/maofan-pkgs"
+          [ -d "$PKGDIR" ] || exit 0
+          TMP="$(mktemp -d /tmp/maofan-fb.XXXXXX)"
+          [ -n "$TMP" ] || exit 0
+          
+          for pkgfile in \
+          "$PKGDIR/maofan-data_1.3.1-r1_all.ipk" \
+          "$PKGDIR/luci-app-maofan_1.3.1-r1_all.ipk" \
+          "$PKGDIR/luci-theme-maofan_1.3.1-r1_all.ipk"; do
+          [ -s "$pkgfile" ] || continue
+          name="$(basename "$pkgfile" .ipk)"
+          d="$TMP/$name"
+          mkdir -p "$d"
+          if tar -xzf "$pkgfile" -C "$d" 2>/dev/null && [ -f "$d/data.tar.gz" ]; then
+              tar -xzf "$d/data.tar.gz" -C / 2>/dev/null || true
+          fi
+          done
+          
+          # built-in STUN tool (arm64)
+          [ -s "$PKGDIR/maofan-stun-linux-arm64" ] && {
+          mkdir -p /usr/libexec
+          cp -f "$PKGDIR/maofan-stun-linux-arm64" /usr/libexec/maofan-stun
+          chmod 0755 /usr/libexec/maofan-stun 2>/dev/null || true
+          }
+          
+          # run theme's own uci-default if shipped
+          [ -x /etc/uci-defaults/30-luci-theme-maofan ] && /etc/uci-defaults/30-luci-theme-maofan 2>/dev/null || true
+          
+          # deps self-check (informational)
+          for mod in fs ubus uci; do
+          ucode -e "require('$mod')" >/dev/null 2>&1 || \
+              echo "MaoFan: WARN missing ucode-mod-$mod" >&2
+          done
+          [ -x /etc/init.d/rpcd ] || echo "MaoFan: WARN rpcd not found" >&2
+          
+          # traffic accounting: nlbwmon preferred (compiled into firmware)
+          if [ -x /etc/init.d/nlbwmon ]; then
+          /etc/init.d/nlbwmon enable >/dev/null 2>&1 || true
+          /etc/init.d/nlbwmon restart >/dev/null 2>&1 || true
+          fi
+          if [ -r /proc/sys/net/netfilter/nf_conntrack_acct ]; then
+          echo 1 > /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null || true
+          fi
+          
+          # default theme -> MaoFan, zh-cn
+          uci -q set luci.themes.Maofan='/luci-static/maofan'
+          uci -q set luci.main.mediaurlbase='/luci-static/maofan'
+          uci -q set luci.main.lang='zh_cn'
+          uci -q commit luci
+          
+          rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null || true
+          rm -rf "$TMP"
+          exit 0
+          EOS
           chmod +x files/etc/uci-defaults/05_firstboot_maofan
 
       - name: Load defconfig + honk/maofan, prune bloat
