@@ -69,13 +69,36 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Load upstream defconfig
+      - name: Load upstream defconfig + honk kernel options
         run: |
           cd openwrt
           cp "$DEFCONFIG" .config
+          # 1) OpenWrt Kconfig symbols BEFORE defconfig so dependencies resolve
+          #    (CGROUP_BPF needs CGROUPS; DEBUG_INFO_BTF needs DEBUG_INFO and
+          #     !DEBUG_INFO_REDUCED, and selects the DWARVES/pahole tool)
+          cat >> .config <<'EOF'
+          CONFIG_KERNEL_CGROUPS=y
+          CONFIG_KERNEL_CGROUP_BPF=y
+          CONFIG_KERNEL_DEBUG_INFO=y
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
+          EOF
           make defconfig
+          # 2) Re-append all 7 raw options AFTER defconfig: kernel-defaults.mk
+          #    copies CONFIG_KERNEL_* from .config into the kernel .config.target
+          cat >> .config <<'EOF'
+          CONFIG_KERNEL_CGROUPS=y
+          CONFIG_KERNEL_CGROUP_BPF=y
+          CONFIG_KERNEL_NET_CLS_ACT=y
+          CONFIG_KERNEL_NF_TABLES=y
+          CONFIG_KERNEL_NFT_QUEUE=y
+          CONFIG_KERNEL_NETFILTER_NETLINK_QUEUE=y
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          EOF
           echo "=== resolved target devices ==="
           grep '^CONFIG_TARGET_DEVICE_.*=y$' .config
+          echo "=== honk kernel options in top-level .config ==="
+          grep -E '^CONFIG_KERNEL_(CGROUPS|CGROUP_BPF|NET_CLS_ACT|NF_TABLES|NFT_QUEUE|NETFILTER_NETLINK_QUEUE|DEBUG_INFO|DEBUG_INFO_BTF)' .config
           echo "=== stock check: no nikki/mihomo/argon-config ==="
           grep -E 'nikki|mihomo' .config || echo "clean: no nikki/mihomo symbols"
 
