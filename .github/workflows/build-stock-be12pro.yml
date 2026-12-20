@@ -206,10 +206,6 @@ jobs:
           CONFIG_KERNEL_NET_CLS_ACT=y
           CONFIG_KERNEL_NET_XGRESS=y
           CONFIG_KERNEL_NET_NS=y
-          CONFIG_KERNEL_NF_TABLES=y
-          CONFIG_KERNEL_NFT_CT=y
-          CONFIG_KERNEL_NFT_QUEUE=y
-          CONFIG_KERNEL_NETFILTER_NETLINK_QUEUE=y
           CONFIG_KERNEL_DEBUG_INFO_BTF=y
           EOF
           echo "=== resolved target devices ==="
