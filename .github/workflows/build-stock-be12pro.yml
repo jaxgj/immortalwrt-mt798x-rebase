@@ -156,7 +156,6 @@ EOS
             -e 's/^CONFIG_PACKAGE_nano=y/# CONFIG_PACKAGE_nano is not set/' \
             -e 's/^CONFIG_PACKAGE_tcpdump=y/# CONFIG_PACKAGE_tcpdump is not set/' \
             -e 's/^CONFIG_PACKAGE_ethtool=y/# CONFIG_PACKAGE_ethtool is not set/' \
-            -e 's/^CONFIG_PACKAGE_openssh-sftp-server=y/# CONFIG_PACKAGE_openssh-sftp-server is not set/' \
             -e 's/^CONFIG_PACKAGE_openssh-keygen=y/# CONFIG_PACKAGE_openssh-keygen is not set/' \
             -e 's/^CONFIG_PACKAGE_openssl-util=y/# CONFIG_PACKAGE_openssl-util is not set/' \
             -e 's/^CONFIG_PACKAGE_ca-certificates=y/# CONFIG_PACKAGE_ca-certificates is not set/' \
