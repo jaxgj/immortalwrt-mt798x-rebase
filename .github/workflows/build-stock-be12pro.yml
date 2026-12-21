@@ -195,6 +195,8 @@ jobs:
           CONFIG_KERNEL_CGROUP_BPF=y
           CONFIG_KERNEL_DEBUG_INFO=y
           CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          CONFIG_KERNEL_FUNCTION_TRACER=y
+          CONFIG_KERNEL_DYNAMIC_FTRACE=y
           # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
           EOF
           make defconfig
@@ -208,6 +210,8 @@ jobs:
           CONFIG_KERNEL_NET_NS=y
           CONFIG_KERNEL_FUNCTION_TRACER=y
           CONFIG_KERNEL_DYNAMIC_FTRACE=y
+          CONFIG_KERNEL_FTRACE=y
+          CONFIG_KERNEL_TRACING=y
           CONFIG_KERNEL_DEBUG_INFO_BTF=y
           EOF
           echo "=== resolved target devices ==="
@@ -217,7 +221,7 @@ jobs:
           echo "=== pruned check ==="
           grep -E '^CONFIG_PACKAGE_(luci-theme-argon|luci-app-upnp|miniupnpd|htop|nano|tcpdump|iptables-mod|ebtables)' .config || echo "clean: pruned symbols gone"
           echo "=== honk kernel options ==="
-          grep -E '^CONFIG_KERNEL_(CGROUPS|CGROUP_BPF|NET_CLS_ACT|NET_XGRESS|NET_NS|NF_TABLES|NFT_CT|NFT_QUEUE|NETFILTER_NETLINK_QUEUE|DEBUG_INFO_BTF)' .config
+          grep -E '^CONFIG_KERNEL_(CGROUPS|CGROUP_BPF|NET_CLS_ACT|NET_XGRESS|NET_NS|FUNCTION_TRACER|DYNAMIC_FTRACE|FTRACE|TRACING|DEBUG_INFO_BTF)' .config
           echo "=== stock check: no nikki/mihomo ==="
           grep -E 'nikki|mihomo' .config || echo "clean: no nikki/mihomo symbols"
 
