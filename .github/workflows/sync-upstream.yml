@@ -125,6 +125,6 @@ jobs:
   build:
     needs: sync
     if: needs.sync.outputs.synced == 'updated'
-    uses: ./.github/workflows/build-stock-be12pro.yml
+    uses: jaxgj/immortalwrt-mt798x-rebase/.github/workflows/build-stock-be12pro.yml@25.12-integrated
     permissions:
       contents: write
