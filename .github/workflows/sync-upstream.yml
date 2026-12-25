@@ -1,0 +1,130 @@
+name: Auto Sync Upstream (immortalwrt 25.12 + MTK layer)
+
+# 自动造浪：把 immortalwrt openwrt-25.12 最新提交 + chasey MTK 闭源层最新提交
+# 合并进集成分支 25.12-integrated；无冲突且确有更新则推送并自动触发固件编译。
+# 有冲突：保持分支原样不动，开 issue 列冲突文件（人工解决后再等下次同步或手动触发）。
+#
+# 触发：每周一 02:00 Asia/Shanghai（cron: UTC 周日 18:00）+ 手动 dispatch
+
+on:
+  schedule:
+    - cron: '0 18 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  TARGET_BRANCH: 25.12-integrated
+  IMMORTALWRT_REPO: https://github.com/immortalwrt/immortalwrt.git
+  IMMORTALWRT_BRANCH: openwrt-25.12
+  CHASEY_REPO: https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git
+  CHASEY_BRANCH: 25.12-dev-wifi7
+
+jobs:
+  sync:
+    runs-on: ubuntu-22.04
+    outputs:
+      synced: ${{ steps.merge.outputs.synced }}
+    steps:
+      - name: Checkout integrated branch (full history for merge-base)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure git and remotes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add immortalwrt "$IMMORTALWRT_REPO"
+          git remote add chasey "$CHASEY_REPO"
+
+      - name: Merge upstreams (immortalwrt + chasey MTK)
+        id: merge
+        shell: bash
+        run: |
+          set -uo pipefail
+          BEFORE=$(git rev-parse HEAD)
+          rm -f /tmp/conflicts.txt
+          CONFLICT=0
+
+          echo "== fetch immortalwrt $IMMORTALWRT_BRANCH =="
+          git fetch --no-tags immortalwrt "$IMMORTALWRT_BRANCH:refs/remotes/immortalwrt/$IMMORTALWRT_BRANCH"
+          if git merge --no-edit \
+               -m "sync: merge immortalwrt $IMMORTALWRT_BRANCH $(date -u +%F)" \
+               "refs/remotes/immortalwrt/$IMMORTALWRT_BRANCH"; then
+            echo "immortalwrt: merged clean"
+          else
+            echo "immortalwrt: CONFLICT"
+            echo "[immortalwrt/$IMMORTALWRT_BRANCH]" >> /tmp/conflicts.txt
+            git diff --name-only --diff-filter=U >> /tmp/conflicts.txt
+            git merge --abort || true
+            CONFLICT=1
+          fi
+
+          if [ "$CONFLICT" = 0 ]; then
+            echo "== fetch chasey $CHASEY_BRANCH (MTK closed-source layer) =="
+            git fetch --no-tags chasey "$CHASEY_BRANCH:refs/remotes/chasey/$CHASEY_BRANCH"
+            if git merge --no-edit \
+                 -m "sync: merge MTK layer (chasey $CHASEY_BRANCH) $(date -u +%F)" \
+                 "refs/remotes/chasey/$CHASEY_BRANCH"; then
+              echo "chasey MTK: merged clean"
+            else
+              echo "chasey MTK: CONFLICT"
+              echo "[chasey/$CHASEY_BRANCH]" >> /tmp/conflicts.txt
+              git diff --name-only --diff-filter=U >> /tmp/conflicts.txt
+              git merge --abort || true
+              CONFLICT=1
+            fi
+          fi
+
+          AFTER=$(git rev-parse HEAD)
+          if [ "$CONFLICT" != 0 ]; then
+            git reset --hard "$BEFORE"
+            echo "synced=conflict" >> "$GITHUB_OUTPUT"
+            echo "conflicts detected; branch reset to $BEFORE"
+            cat /tmp/conflicts.txt
+          elif [ "$BEFORE" = "$AFTER" ]; then
+            echo "synced=unchanged" >> "$GITHUB_OUTPUT"
+            echo "no upstream changes since last sync"
+          else
+            echo "synced=updated" >> "$GITHUB_OUTPUT"
+            git push origin "HEAD:$TARGET_BRANCH"
+            echo "pushed $AFTER to $TARGET_BRANCH"
+          fi
+
+      - name: Report conflict issue
+        if: steps.merge.outputs.synced == 'conflict'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TITLE="sync-upstream conflict $(date -u +%F)"
+          cat > /tmp/issue-body.md <<EOF
+          自动同步遇到合并冲突，已中止（\`$TARGET_BRANCH\` 未改动，无半成品提交）。
+
+          **冲突文件：**
+          \`\`\`
+          $(cat /tmp/conflicts.txt)
+          \`\`\`
+
+          **处理方式**：人工解决冲突后直接 push/merge 到 \`$TARGET_BRANCH\`，或关闭本 issue 等下次自动重试。
+          上游：immortalwrt \`$IMMORTALWRT_BRANCH\` + chasey \`$CHASEY_BRANCH\`
+
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EOF
+          gh issue create --title "$TITLE" --body-file /tmp/issue-body.md
+
+  build:
+    needs: sync
+    if: needs.sync.outputs.synced == 'updated'
+    uses: ./.github/workflows/build-stock-be12pro.yml
+    permissions:
+      contents: write
