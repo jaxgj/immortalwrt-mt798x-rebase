@@ -55,33 +55,64 @@ jobs:
           rm -f /tmp/conflicts.txt
           CONFLICT=0
 
+          # 已知冲突自动解决：chasey MTK 闭源层删除了开源 mt76（package/kernel/mt76/*），
+          # 上游 immortalwrt 又修改了其中文件 → 保留删除即可。其余冲突一律上报人工。
+          auto_resolve_or_abort() {
+            local msg="$1" unresolved=0 f st
+            for f in $(git diff --name-only --diff-filter=U); do
+              st=$(git status --porcelain -- "$f" | head -1 | cut -c1-2)
+              case "$st:$f" in
+                DU:package/kernel/mt76/*)
+                  git rm -f -- "$f" >/dev/null 2>&1 || true
+                  echo "auto-resolved ($st, mt76 replaced by MTK closed-source layer): $f"
+                  ;;
+                *)
+                  echo "unresolved conflict [$st]: $f"
+                  echo "$f" >> /tmp/conflicts.txt
+                  unresolved=1
+                  ;;
+              esac
+            done
+            if [ "$unresolved" = 0 ]; then
+              git commit -q -m "$msg" && return 0
+            fi
+            git merge --abort 2>/dev/null || true
+            return 1
+          }
+
+          MSG1="sync: merge immortalwrt $IMMORTALWRT_BRANCH $(date -u +%F)"
           echo "== fetch immortalwrt $IMMORTALWRT_BRANCH =="
           git fetch --no-tags immortalwrt "$IMMORTALWRT_BRANCH:refs/remotes/immortalwrt/$IMMORTALWRT_BRANCH"
-          if git merge --no-edit \
-               -m "sync: merge immortalwrt $IMMORTALWRT_BRANCH $(date -u +%F)" \
-               "refs/remotes/immortalwrt/$IMMORTALWRT_BRANCH"; then
+          if git merge --no-edit -m "$MSG1" "refs/remotes/immortalwrt/$IMMORTALWRT_BRANCH" >/dev/null 2>&1; then
             echo "immortalwrt: merged clean"
           else
-            echo "immortalwrt: CONFLICT"
+            echo "immortalwrt: merge needs conflict resolution..."
             echo "[immortalwrt/$IMMORTALWRT_BRANCH]" >> /tmp/conflicts.txt
-            git diff --name-only --diff-filter=U >> /tmp/conflicts.txt
-            git merge --abort || true
-            CONFLICT=1
+            if auto_resolve_or_abort "$MSG1"; then
+              echo "immortalwrt: merged with auto-resolved conflicts"
+              rm -f /tmp/conflicts.txt
+            else
+              echo "immortalwrt: CONFLICT (manual resolution required)"
+              CONFLICT=1
+            fi
           fi
 
           if [ "$CONFLICT" = 0 ]; then
+            MSG2="sync: merge MTK layer (chasey $CHASEY_BRANCH) $(date -u +%F)"
             echo "== fetch chasey $CHASEY_BRANCH (MTK closed-source layer) =="
             git fetch --no-tags chasey "$CHASEY_BRANCH:refs/remotes/chasey/$CHASEY_BRANCH"
-            if git merge --no-edit \
-                 -m "sync: merge MTK layer (chasey $CHASEY_BRANCH) $(date -u +%F)" \
-                 "refs/remotes/chasey/$CHASEY_BRANCH"; then
+            if git merge --no-edit -m "$MSG2" "refs/remotes/chasey/$CHASEY_BRANCH" >/dev/null 2>&1; then
               echo "chasey MTK: merged clean"
             else
-              echo "chasey MTK: CONFLICT"
+              echo "chasey MTK: merge needs conflict resolution..."
               echo "[chasey/$CHASEY_BRANCH]" >> /tmp/conflicts.txt
-              git diff --name-only --diff-filter=U >> /tmp/conflicts.txt
-              git merge --abort || true
-              CONFLICT=1
+              if auto_resolve_or_abort "$MSG2"; then
+                echo "chasey MTK: merged with auto-resolved conflicts"
+                rm -f /tmp/conflicts.txt
+              else
+                echo "chasey MTK: CONFLICT (manual resolution required)"
+                CONFLICT=1
+              fi
             fi
           fi
 
